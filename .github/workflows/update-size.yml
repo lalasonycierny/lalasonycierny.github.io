@@ -5,9 +5,13 @@ on:
     - cron: '0 0 * * *' # Spustí sa automaticky každý deň o polnoci
   workflow_dispatch:      # Umožňuje spustiť aktualizáciu aj manuálne cez webové rozhranie GitHubu
 
+concurrency:
+  group: lalasonycierny-github-io-main
+  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # Povolenie na zápis do repozitára (commit zmeny)
     steps:
