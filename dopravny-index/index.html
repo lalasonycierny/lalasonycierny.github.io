@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dopravný index Bratislavy</title>
+<style>
+:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;max-width:900px;margin:0 auto;padding:16px;line-height:1.5}
+.big{font-size:64px;font-weight:800}.card{background:rgba(128,128,128,.15);border-radius:12px;padding:14px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}canvas{width:100%;height:260px}
+.bar{height:12px;background:rgba(128,128,128,.3);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:#2e9e5b}
+</style></head><body>
+<h1>🚦 Dopravný index Bratislavy</h1>
+<p>Denný index 0–100 (100 = plynulá doprava), agregovaný z vlastných dátových projektov.</p>
+<div class="card"><div>Index za <b id="day">…</b></div><div class="big" id="idx">…</div><div class="bar"><i id="bar" style="width:0"></i></div><p id="note"></p></div>
+<div class="grid" id="parts"></div>
+<div class="card"><h2>História</h2><canvas id="chart" width="860" height="260"></canvas></div>
+<div class="card"><h2>Metodika</h2>
+<ul>
+<li><b>MHD IDS BK (váha 50 %)</b> – priemerné meškanie z <a href="https://lalasonycierny.github.io/mapa.idsbk.sk/">mapa.idsbk.sk</a>: skóre = 100 − (priemer − 1) × 20, orezané na 0–100 (priemer 1 min = 100, 6 min = 0).</li>
+<li><b>Autá (váha 30 %)</b> – pomer aktuálnej a voľnej rýchlosti z <a href="https://lalasonycierny.github.io/ba-livetraffic/">ba-livetraffic</a> (TomTom), denný priemer × 100. Merania sú riedke (1–2 snímky denne), preto je zložka orientačná.</li>
+<li><b>Vlaky (váha 20 %)</b> – medián meškania z <a href="https://lalasonycierny.github.io/idos-meskanie/">idos-meskanie</a>: skóre = 100 − medián × 100/60 (0 min = 100, 60 min = 0).</li>
+<li>Ak zložka v daný deň chýba, váhy ostatných sa prepočítajú pomerne. Dnešný deň môže byť neúplný.</li>
+</ul></div>
+<script>
+const clamp=x=>Math.max(0,Math.min(100,x));
+async function txt(u){const r=await fetch(u);if(!r.ok)throw new Error(u);return r.text()}
+(async()=>{
+ const [trend,flow,denne]=await Promise.all([
+  fetch('https://lalasonycierny.github.io/mapa.idsbk.sk/data/trend.json').then(r=>r.json()),
+  txt('https://raw.githubusercontent.com/lalasonycierny/ba-livetraffic/main/data/flow.csv'),
+  txt('https://raw.githubusercontent.com/lalasonycierny/idos-meskanie/main/statistiky/denne.csv')]);
+ const days={};
+ const add=(d,name,score,w,detail)=>{(days[d]=days[d]||[]).push({name,score,w,detail})};
+ trend.forEach(t=>add(t.d,'MHD',clamp(100-(t.avg-1)*20),.5,'priem. meškanie '+t.avg+' min'));
+ const fl={};
+ flow.trim().split('\n').slice(1).forEach(l=>{const p=l.split(',');const d=p[0].slice(0,10);const cur=+p[4],free=+p[5];if(free>0)(fl[d]=fl[d]||[]).push(Math.min(1,cur/free))});
+ Object.entries(fl).forEach(([d,v])=>add(d,'Autá',clamp(v.reduce((a,b)=>a+b,0)/v.length*100),.3,v.length+' meraní rýchlosti'));
+ denne.replace(/^\uFEFF/,'').trim().split('\n').slice(1).forEach(l=>{const p=l.split(';');add(p[0],'Vlaky',clamp(100-(+p[3])*100/60),.2,'medián meškania '+p[3]+' min')});
+ const rows=Object.entries(days).sort().map(([d,parts])=>({d,parts,idx:parts.reduce((a,p)=>a+p.score*p.w,0)/parts.reduce((a,p)=>a+p.w,0)}));
+ const full=rows.filter(r=>r.parts.length>=2);
+ const last=full[full.length-1]||rows[rows.length-1];
+ document.getElementById('day').textContent=last.d;
+ document.getElementById('idx').textContent=last.idx.toFixed(1);
+ document.getElementById('bar').style.width=last.idx+'%';
+ document.getElementById('note').textContent=last.idx>=80?'Doprava plynulá.':last.idx>=65?'Doprava mierne spomalená.':last.idx>=50?'Doprava výrazne spomalená.':'Doprava silne narušená.';
+ document.getElementById('parts').innerHTML=last.parts.map(p=>`<div class="card"><b>${p.name}</b><div class="big" style="font-size:36px">${p.score.toFixed(0)}</div>${p.detail}<br>váha ${p.w*100} %</div>`).join('');
+ const c=document.getElementById('chart'),x=c.getContext('2d'),data=rows.slice(-45);
+ x.strokeStyle='#888';x.beginPath();x.moveTo(30,10);x.lineTo(30,230);x.lineTo(850,230);x.stroke();
+ x.strokeStyle='#2e9e5b';x.lineWidth=2;x.beginPath();
+ data.forEach((r,i)=>{const px=30+i*(820/Math.max(1,data.length-1)),py=230-r.idx*2.1;i?x.lineTo(px,py):x.moveTo(px,py)});
+ x.stroke();x.fillStyle='#888';x.fillText(data[0].d,30,250);x.fillText(data[data.length-1].d,770,250);x.fillText('100',2,20);x.fillText('0',8,232);
+})().catch(e=>{document.getElementById('idx').textContent='chyba načítania dát'});
+</script></body></html>
