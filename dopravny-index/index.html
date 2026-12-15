@@ -11,12 +11,13 @@
 <p>Denný index 0–100 (100 = plynulá doprava), agregovaný z vlastných dátových projektov.</p>
 <div class="card"><div>Index za <b id="day">…</b></div><div class="big" id="idx">…</div><div class="bar"><i id="bar" style="width:0"></i></div><p id="note"></p></div>
 <div class="grid" id="parts"></div>
+<div class="card"><h2>🚆 Vlaky práve teraz (ŽSR realtime)</h2><div id="zsr">načítava sa…</div></div>
 <div class="card"><h2>História</h2><canvas id="chart" width="860" height="260"></canvas></div>
 <div class="card"><h2>Metodika</h2>
 <ul>
 <li><b>MHD IDS BK (váha 50 %)</b> – priemerné meškanie z <a href="https://lalasonycierny.github.io/mapa.idsbk.sk/">mapa.idsbk.sk</a>: skóre = 100 − (priemer − 1) × 20, orezané na 0–100 (priemer 1 min = 100, 6 min = 0).</li>
 <li><b>Autá (váha 30 %)</b> – pomer aktuálnej a voľnej rýchlosti z <a href="https://lalasonycierny.github.io/ba-livetraffic/">ba-livetraffic</a> (TomTom), denný priemer × 100. Merania sú riedke (1–2 snímky denne), preto je zložka orientačná.</li>
-<li><b>Vlaky (váha 20 %)</b> – medián meškania z <a href="https://lalasonycierny.github.io/idos-meskanie/">idos-meskanie</a>: skóre = 100 − medián × 100/60 (0 min = 100, 60 min = 0).</li>
+<li><b>Vlaky (váha 20 %)</b> – historicky medián meškania z <a href="https://lalasonycierny.github.io/idos-meskanie/">idos-meskanie</a>: skóre = 100 − medián × 100/60 (0 min = 100, 60 min = 0). Pre dnešný deň sa namiesto toho použije <b>ŽSR GTFS-Realtime</b> (aktuálne meškania všetkých sledovaných vlakov, aktualizované cez GitHub Actions, keďže feed nemá CORS): skóre = 100 − orezaný priemer meškania × 100/60.</li>
 <li>Ak zložka v daný deň chýba, váhy ostatných sa prepočítajú pomerne. Dnešný deň môže byť neúplný.</li>
 </ul></div>
 <script>
@@ -34,6 +35,21 @@ async function txt(u){const r=await fetch(u);if(!r.ok)throw new Error(u);return 
  flow.trim().split('\n').slice(1).forEach(l=>{const p=l.split(',');const d=p[0].slice(0,10);const cur=+p[4],free=+p[5];if(free>0)(fl[d]=fl[d]||[]).push(Math.min(1,cur/free))});
  Object.entries(fl).forEach(([d,v])=>add(d,'Autá',clamp(v.reduce((a,b)=>a+b,0)/v.length*100),.3,v.length+' meraní rýchlosti'));
  denne.replace(/^\uFEFF/,'').trim().split('\n').slice(1).forEach(l=>{const p=l.split(';');add(p[0],'Vlaky',clamp(100-(+p[3])*100/60),.2,'medián meškania '+p[3]+' min')});
+ try{
+  const z=await fetch('zsr-realtime.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
+  const ageMin=Math.max(0,Math.round((Date.now()-new Date(z.fetched_at))/60000));
+  const fresh=ageMin<=180;
+  document.getElementById('zsr').innerHTML=
+   `<div class="big" style="font-size:36px">${(+z.score).toFixed(0)}</div>`+
+   `${z.trains} vlakov, medián meškania ${z.median_delay_min} min, priemer ${z.mean_delay_min} min, `+
+   `načas (≤5 min) ${Math.round(z.on_time_share*100)} %, nad 15 min ${Math.round(z.delayed_over_15_share*100)} %, max ${z.max_delay_min} min`+
+   (z.alerts!=null?`, výstrahy: ${z.alerts}`:'')+
+   `<br>aktualizované pred ${ageMin} min`+(fresh?'':' (údaje sú staré, do dnešného indexu sa nezapočítavajú)');
+  if(fresh&&z.date_local){
+   if(days[z.date_local])days[z.date_local]=days[z.date_local].filter(p=>p.name!=='Vlaky');
+   add(z.date_local,'Vlaky',clamp(+z.score),.2,'realtime: priemer meškania '+z.mean_delay_min+' min, '+z.trains+' vlakov');
+  }
+ }catch(e){document.getElementById('zsr').textContent='Realtime dáta sa nepodarilo načítať.'}
  const rows=Object.entries(days).sort().map(([d,parts])=>({d,parts,idx:parts.reduce((a,p)=>a+p.score*p.w,0)/parts.reduce((a,p)=>a+p.w,0)}));
  const full=rows.filter(r=>r.parts.length>=2);
  const last=full[full.length-1]||rows[rows.length-1];
