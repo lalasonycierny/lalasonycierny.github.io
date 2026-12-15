@@ -1,0 +1,108 @@
+<!doctype html><html lang="sk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard projektov – lalasonycierny</title>
+<style>
+:root{color-scheme:dark;--bg:#0e141b;--card:#16202b;--fg:#e8eef4;--muted:#9db0c0;--line:#2a3948;--accent:#64b5f6;--good:#66bb6a;--warn:#ffb74d;--bad:#e57373}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:1080px;margin:0 auto;padding:20px 14px 40px}
+h1{font-size:1.6rem;margin:.2em 0}h2{font-size:1.2rem;margin:1.4em 0 .5em}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card b{font-size:1.7rem;display:block}.card span{color:var(--muted);font-size:.9rem}
+.good{border-top:3px solid var(--good)}.warn{border-top:3px solid var(--warn)}.bad{border-top:3px solid var(--bad)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.cols{grid-template-columns:1fr}}
+.muted{color:var(--muted);font-size:.9rem}.err{color:var(--bad)}
+</style>
+<h1>📊 Dashboard projektov</h1>
+<p class="muted">Živé dáta z projektov na GitHub Pages. Aktualizované v prehliadači pri načítaní.</p>
+
+<h2>Stav projektov</h2>
+<div class="grid" id="cards"><div class="card"><span>Načítavam…</span></div></div>
+
+<h2>⚠️ Anomálie v doprave</h2>
+<p class="muted">Dni, keď priemerné meškanie MHD výrazne vybočilo z bežného pásma (robustné z-skóre voči mediánu histórie, |z| ≥ 2,5), plus anomálie mediánu meškania vlakov.</p>
+<div id="anomalies"><p class="muted">Načítavam…</p></div>
+
+<h2>🚌 Dochvíľnosť liniek IDS BK (posledných 7 dní)</h2>
+<p class="muted">Rebríček podľa priemerného meškania z dát mapa.idsbk.sk, len linky s aspoň 1 000 pozorovaniami. Meškanie je orezané na 30 min na pozorovanie.</p>
+<div class="cols">
+<div><h3>Najhoršie linky</h3><div id="worst"></div></div>
+<div><h3>Najlepšie linky</h3><div id="best"></div></div>
+</div>
+<div id="bytype"></div>
+
+<p class="muted" style="margin-top:2em">Projekty:
+<a href="../dopravny-index/">Dopravný index</a> ·
+<a href="https://lalasonycierny.github.io/mapa.idsbk.sk/">Mapa meškaní IDS BK</a> ·
+<a href="https://lalasonycierny.github.io/idos-grafy/indexx.html">Obsadenosť vlakov</a> ·
+<a href="https://lalasonycierny.github.io/idos-meskanie/">Meškania vlakov</a> ·
+<a href="https://lalasonycierny.github.io/ba-livetraffic/">Doprava BA</a> ·
+<a href="https://lalasonycierny.github.io/shmu-uhrnzrazok/">SHMÚ zrážky</a> ·
+<a href="https://lalasonycierny.github.io/kvalitaovzdusia/">Kvalita ovzdušia</a> ·
+<a href="https://lalasonycierny.github.io/orangedomainstatus/">Orange domain status</a></p>
+
+<script>
+const $=id=>document.getElementById(id);
+const fmt=(x,d=1)=>x==null?"–":Number(x).toLocaleString("sk-SK",{minimumFractionDigits:d,maximumFractionDigits:d});
+async function j(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+async function t(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.text()}
+function median(a){const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
+function anomalies(rows,label){
+  const vals=rows.map(r=>r.v),med=median(vals),mad=median(vals.map(v=>Math.abs(v-med)))||0.01;
+  return rows.map(r=>({...r,z:0.6745*(r.v-med)/mad,label})).filter(r=>Math.abs(r.z)>=2.5).sort((a,b)=>Math.abs(b.z)-Math.abs(a.z));
+}
+(async()=>{
+  const cards=[];
+  // ŽSR realtime
+  try{const z=await j("../dopravny-index/zsr-realtime.json");
+    cards.push({cls:z.score>=85?"good":z.score>=65?"warn":"bad",v:fmt(z.score),s:`🚆 Vlaky ŽSR realtime – skóre (${z.trains} vlakov, medián meškania ${fmt(z.median_delay_min)} min, načas ${fmt(z.on_time_share*100)} %)`,href:"../dopravny-index/"});
+  }catch(e){cards.push({cls:"bad",v:"–",s:"🚆 Vlaky ŽSR realtime – dáta nedostupné"})}
+  // MHD trend + anomalies
+  let anom=[];
+  try{const tr=await j("https://lalasonycierny.github.io/mapa.idsbk.sk/data/trend.json");
+    const last=tr[tr.length-1];
+    cards.push({cls:last.avg<2?"good":last.avg<3.5?"warn":"bad",v:fmt(last.avg,2)+" min",s:`🚌 MHD IDS BK – priemerné meškanie ${last.d} (≥5 min: ${fmt(last.p5)} %)`,href:"https://lalasonycierny.github.io/mapa.idsbk.sk/"});
+    anom=anom.concat(anomalies(tr.map(x=>({d:x.d,v:x.avg,extra:`≥5 min: ${fmt(x.p5)} %${x.off?", víkend/sviatok":""}`})),"MHD priemerné meškanie (min)"));
+  }catch(e){cards.push({cls:"bad",v:"–",s:"🚌 MHD IDS BK – dáta nedostupné"})}
+  // Vlaky denne.csv anomalies
+  try{const csv=await t("https://raw.githubusercontent.com/lalasonycierny/idos-meskanie/main/statistiky/denne.csv");
+    const rows=csv.trim().split(/\r?\n/).slice(1).map(l=>l.split(";")).filter(c=>c.length>3)
+      .map(c=>({d:c[0],v:parseFloat(c[3]),extra:`priemer ${fmt(parseFloat(c[2]))} min, nad 15 min: ${fmt(parseFloat(c[8]))} %`})).filter(r=>isFinite(r.v));
+    const last=rows[rows.length-1];
+    cards.push({cls:last.v<=5?"good":last.v<=15?"warn":"bad",v:fmt(last.v,0)+" min",s:`🚆 Vlaky – medián meškania ${last.d}`,href:"https://lalasonycierny.github.io/idos-meskanie/"});
+    anom=anom.concat(anomalies(rows,"Vlaky medián meškania (min)"));
+  }catch(e){}
+  // Autá flow.csv
+  try{const csv=await t("https://raw.githubusercontent.com/lalasonycierny/ba-livetraffic/main/data/flow.csv");
+    const lines=csv.trim().split(/\r?\n/),head=lines[0].split(",");
+    const iTs=head.indexOf("ts"),iCur=head.indexOf("cur"),iFree=head.indexOf("free");
+    const rows=lines.slice(1).map(l=>l.split(",")).filter(c=>+c[iFree]>0);
+    const lastTs=rows[rows.length-1][iTs],day=lastTs.slice(0,10);
+    const dayRows=rows.filter(c=>c[iTs].startsWith(day));
+    const ratio=dayRows.reduce((a,c)=>a+Math.min(1,+c[iCur]/+c[iFree]),0)/dayRows.length;
+    cards.push({cls:ratio>=0.9?"good":ratio>=0.75?"warn":"bad",v:fmt(ratio*100,0)+" %",s:`🚗 Autá BA – plynulosť ${day} (pomer rýchlostí, ${dayRows.length} meraní)`,href:"https://lalasonycierny.github.io/ba-livetraffic/"});
+  }catch(e){cards.push({cls:"bad",v:"–",s:"🚗 Autá BA – dáta nedostupné"})}
+  cards.push({cls:"",v:"🌧️",s:'SHMÚ úhrn zrážok – <a href="https://lalasonycierny.github.io/shmu-uhrnzrazok/">otvoriť projekt</a>'});
+  cards.push({cls:"",v:"🌫️",s:'Kvalita ovzdušia Bratislava – <a href="https://lalasonycierny.github.io/kvalitaovzdusia/">otvoriť projekt</a>'});
+  cards.push({cls:"",v:"🚆",s:'Obsadenosť vlakov – <a href="https://lalasonycierny.github.io/idos-grafy/indexx.html">otvoriť projekt</a>'});
+  $("cards").innerHTML=cards.map(c=>`<div class="card ${c.cls}"><b>${c.v}</b><span>${c.href?`<a href="${c.href}">${c.s}</a>`:c.s}</span></div>`).join("");
+  // Anomalies table
+  anom.sort((a,b)=>Math.abs(b.z)-Math.abs(a.z));
+  $("anomalies").innerHTML=anom.length?`<table><tr><th>Dátum</th><th>Ukazovateľ</th><th>Hodnota</th><th>Odchýlka (z)</th><th>Detail</th></tr>${
+    anom.slice(0,15).map(a=>`<tr><td>${a.d}</td><td>${a.label}</td><td>${fmt(a.v,2)}</td><td>${a.z>0?"▲":"▼"} ${fmt(Math.abs(a.z),1)}</td><td>${a.extra||""}</td></tr>`).join("")}</table>`
+    :'<p class="muted">Žiadne výrazné anomálie v dostupnej histórii.</p>';
+  // Lines
+  try{const d=await j("https://lalasonycierny.github.io/mapa.idsbk.sk/data/last7_last7_all.json");
+    const lines=d.by_line.filter(l=>l.n>=1000).sort((a,b)=>b.avg-a.avg);
+    const tbl=arr=>`<table><tr><th>Linka</th><th>Typ</th><th>Priemer</th><th>≥5 min</th><th>Pozorovaní</th></tr>${
+      arr.map(l=>`<tr><td><b>${l.line}</b></td><td>${l.type}</td><td>${fmt(l.avg,2)} min</td><td>${fmt(l.p5)} %</td><td>${l.n.toLocaleString("sk-SK")}</td></tr>`).join("")}</table>`;
+    $("worst").innerHTML=tbl(lines.slice(0,10));
+    $("best").innerHTML=tbl(lines.slice(-10).reverse());
+    $("bytype").innerHTML=`<h3>Podľa typu dopravy</h3><table><tr><th>Typ</th><th>Priemer</th><th>≥3 min</th><th>≥5 min</th><th>Pozorovaní</th></tr>${
+      d.by_type.map(x=>`<tr><td>${x.type}</td><td>${fmt(x.avg,2)} min</td><td>${fmt(x.p3)} %</td><td>${fmt(x.p5)} %</td><td>${x.n.toLocaleString("sk-SK")}</td></tr>`).join("")}</table>`;
+  }catch(e){$("worst").innerHTML='<p class="err">Dáta liniek sa nepodarilo načítať.</p>'}
+})();
+</script>
+</html>
