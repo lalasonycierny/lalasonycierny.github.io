@@ -40,7 +40,7 @@ jobs:
           python -c '
           import os, requests
           username = os.getenv("USERNAME")
-          headers = {"Authorization": f"Bearer {os.getenv('GH_TOKEN')}"} if os.getenv("GH_TOKEN") else {}
+          headers = {"Authorization": "Bearer " + os.getenv("GH_TOKEN", "")} if os.getenv("GH_TOKEN") else {}
           total_kb = 0
           page = 1
           
