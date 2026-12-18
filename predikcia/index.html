@@ -72,7 +72,7 @@ th:first-child,td:first-child{text-align:left}
 <ul>
 <li><strong>Zdroj:</strong> <a href="https://raw.githubusercontent.com/lalasonycierny/idos-meskanie/main/data/databaza_meskani.csv">databaza_meskani.csv</a> (snímky meškajúcich vlakov každých približne 10 minút; stĺpce Timestamp, Datum, Hodina, Den_V_Tyzdnu, Vlak, Stanica_Poloha, Meskanie_Text, Meskanie_Minuty) a <a href="../dopravny-index/zsr-realtime.json">zsr-realtime.json</a> z dopravného indexu. Dáta o obsadenosti z idos-grafy meškania neobsahujú, preto sa tu nepoužívajú.</li>
 <li><strong>Jedna hodnota na vlak a deň:</strong> vlak sa v snímkach opakuje, preto sa za deň berie medián jeho zaznamenaných meškaní. Počet pozorovaní = počet takýchto dní.</li>
-<li><strong>Podmienená pravdepodobnosť:</strong> databáza zachytáva vlaky uvedené v zozname meškajúcich vlakov. Deň bez záznamu neznamená preukázateľne presný vlak (mohol ísť načas, neísť vôbec alebo chýbať v zázname), preto sa také dni nepočítajú ako 0 minút. Percentá teda hovoria: „keď bol vlak v databáze zachytený, ako často meškal nad prah“.</li>
+<li><strong>Podmienená pravdepodobnosť:</strong> databáza zachytáva vlaky uvedené v zozname meškajúcich vlakov. Deň bez záznamu neznamená preukázateľne presný vlak (mohol ísť načas, neísť vôbec alebo chýbať v zázname), preto sa také dni nepočítajú ako 0 minút. Takmer všetky zaznamenané vlakodni meškajú nad 5 minút, databáza teda nie je vzorka všetkých vlakov. Percentá hovoria: „keď bol vlak v databáze zachytený, ako často meškal nad prah“.</li>
 <li><strong>Čistenie:</strong> súhrnné riadky snímky (napr. „mešká do 5 minút“) sa vynechávajú a hodnoty nad 600 minút sa považujú za chybu parsovania a tiež sa vynechávajú<span id="excluded"></span>. Denné agregáty v denne_agregaty.csv týmito riadkami trpia (mediány okolo 20 minút, maximá nad 2 000 minút), preto sa tu štatistiky počítajú nanovo zo surových záznamov.</li>
 <li><strong>Obmedzenia:</strong> krátka história (od októbra 2026), zmeny cestovného poriadku, sezónnosť a jednorazové výluky či poruchy model nevie predvídať. Pri malom počte dní je odhad neistý – stránka na to upozorní.</li>
 </ul>
@@ -98,13 +98,13 @@ async function loadRealtime(){
   const d=await r.json();
   const card=(v,l,cls='')=>'<div class="stat"><div class="v '+cls+'">'+esc(v)+'</div><div class="l">'+esc(l)+'</div></div>';
   $('rtGrid').innerHTML=
-   card(num(d.trains_total),'vlakov v realtime prehľade')+
-   card(num(d.delayed_over_5),'mešká nad 5 min')+
-   card(num(d.delayed_over_15),'mešká nad 15 min','warn')+
-   card(num(d.share_delayed_over_5_pct,1)+' %','podiel meškajúcich nad 5 min')+
+   card(num(d.trains),'vlakov v realtime prehľade')+
+   card(pct(d.on_time_share),'podiel vlakov načas','good')+
+   card(pct(d.delayed_over_15_share),'podiel meškajúcich nad 15 min','warn')+
+   card(num(d.max_delay_min,1)+' min','najväčšie aktuálne meškanie','bad')+
    card(num(d.median_delay_min,1)+' min','medián meškania')+
    card(num(d.p90_delay_min,1)+' min','90. percentil meškania');
-  const t=d.updated_utc?new Date(d.updated_utc):null;
+  const t=d.fetched_at?new Date(d.fetched_at):null;
   $('rtUpdated').textContent='Zdroj: dopravny-index/zsr-realtime.json'+(t&&!isNaN(t)?', aktualizované '+t.toLocaleString('sk-SK'):'')+'.';
  }catch(e){$('rtGrid').innerHTML='<p class="muted">Realtime dáta sa nepodarilo načítať.</p>';}
 }
