@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Predikcia meškania vlakov – lalasonycierny</title>
+<meta name="description" content="Historická pravdepodobnosť meškania jednotlivých vlakov z databázy idos-meskanie, vrátane spätného testu (backtestu).">
+<style>
+:root{--bg:#0b1020;--card:rgba(255,255,255,.06);--border:rgba(255,255,255,.12);--text:#e6edf3;--muted:#9aa7b4;--accent:#58a6ff;--good:#3fb950;--warn:#d29922;--bad:#f85149}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:linear-gradient(180deg,#0d1526,#0b1020);color:var(--text);line-height:1.5}
+.wrap{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+h1{margin:0 0 6px;font-size:clamp(26px,4vw,38px)}
+h2{margin:0 0 12px;font-size:20px}
+h3{margin:18px 0 8px;font-size:16px}
+.sub{color:var(--muted);max-width:820px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin:18px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:rgba(0,0,0,.25);border:1px solid var(--border);border-radius:12px;padding:14px}
+.stat .v{font-size:26px;font-weight:700}
+.stat .l{color:var(--muted);font-size:13px}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.note{background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.45);border-radius:12px;padding:12px 14px}
+.muted{color:var(--muted);font-size:14px}
+.search{display:flex;flex-wrap:wrap;gap:10px}
+input,select,button{font:inherit;border-radius:10px;border:1px solid var(--border);background:#0d1526;color:var(--text);padding:10px 12px}
+input{flex:1 1 220px}select{flex:1 1 220px;max-width:100%}
+button{background:var(--accent);color:#04101f;font-weight:700;cursor:pointer;border:none}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:right}
+th:first-child,td:first-child{text-align:left}
+.bar-row{display:grid;grid-template-columns:110px 1fr 150px;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+.bar{height:14px;background:rgba(255,255,255,.08);border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+@media(max-width:560px){.bar-row{grid-template-columns:82px 1fr 118px}.stat .v{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="muted"><a href="../dashboard/">← Dashboard</a> · <a href="../dopravny-index/">Dopravný index</a></p>
+<h1>🚆 Predikcia meškania vlakov</h1>
+<p class="sub">Historická pravdepodobnosť meškania pre konkrétny vlak, spočítaná priamo v prehliadači z databázy <a href="https://github.com/lalasonycierny/idos-meskanie">idos-meskanie</a>. <strong>Nie je to záruka ani oficiálna informácia dopravcu</strong> – náhodné poruchy, počasie a mimoriadnosti model nepredvída.</p>
+<p id="status" class="muted">Načítavam dáta (databaza_meskani.csv, približne 17 MB)…</p>
+
+<section class="card">
+<h2>Aktuálny stav ŽSR (realtime)</h2>
+<div class="grid" id="rtGrid"><div class="stat"><div class="v">…</div><div class="l">načítavam zsr-realtime.json</div></div></div>
+<p class="muted" id="rtUpdated"></p>
+</section>
+
+<section class="card">
+<h2>Vyber vlak</h2>
+<div class="search">
+<input id="q" list="trainList" placeholder="Hľadaj vlak, napr. Ex 613 alebo R 962" autocomplete="off">
+<datalist id="trainList"></datalist>
+<button id="go" type="button">Zobraziť</button>
+<select id="trainSelect" aria-label="Vlaky podľa počtu pozorovaných dní"></select>
+</div>
+<p class="muted" id="coverage"></p>
+<div id="detail"></div>
+</section>
+
+<section class="card">
+<h2>Spätný test (backtest)</h2>
+<p class="muted">Model sa naučí len zo starších dát (prvých 70 % dní) a otestuje sa na novších dňoch, ktoré pri učení nevidel. Pre každý vlak s aspoň 5 dňami v učiacej časti predpovedá medián meškania a pravdepodobnosť meškania nad 5 minút z jeho histórie. Porovnáva sa s naivnou základňou (jeden spoločný medián a pravdepodobnosť pre všetky vlaky).</p>
+<div id="backtest"><p class="muted">Počítam po načítaní dát…</p></div>
+</section>
+
+<section class="card">
+<h2>Metóda, zdroje a obmedzenia</h2>
+<ul>
+<li><strong>Zdroj:</strong> <a href="https://raw.githubusercontent.com/lalasonycierny/idos-meskanie/main/data/databaza_meskani.csv">databaza_meskani.csv</a> (snímky meškajúcich vlakov každých približne 10 minút; stĺpce Timestamp, Datum, Hodina, Den_V_Tyzdnu, Vlak, Stanica_Poloha, Meskanie_Text, Meskanie_Minuty) a <a href="../dopravny-index/zsr-realtime.json">zsr-realtime.json</a> z dopravného indexu. Dáta o obsadenosti z idos-grafy meškania neobsahujú, preto sa tu nepoužívajú.</li>
+<li><strong>Jedna hodnota na vlak a deň:</strong> vlak sa v snímkach opakuje, preto sa za deň berie medián jeho zaznamenaných meškaní. Počet pozorovaní = počet takýchto dní.</li>
+<li><strong>Podmienená pravdepodobnosť:</strong> databáza zachytáva vlaky uvedené v zozname meškajúcich vlakov. Deň bez záznamu neznamená preukázateľne presný vlak (mohol ísť načas, neísť vôbec alebo chýbať v zázname), preto sa také dni nepočítajú ako 0 minút. Percentá teda hovoria: „keď bol vlak v databáze zachytený, ako často meškal nad prah“.</li>
+<li><strong>Čistenie:</strong> súhrnné riadky snímky (napr. „mešká do 5 minút“) sa vynechávajú a hodnoty nad 600 minút sa považujú za chybu parsovania a tiež sa vynechávajú<span id="excluded"></span>. Denné agregáty v denne_agregaty.csv týmito riadkami trpia (mediány okolo 20 minút, maximá nad 2 000 minút), preto sa tu štatistiky počítajú nanovo zo surových záznamov.</li>
+<li><strong>Obmedzenia:</strong> krátka história (od októbra 2026), zmeny cestovného poriadku, sezónnosť a jednorazové výluky či poruchy model nevie predvídať. Pri malom počte dní je odhad neistý – stránka na to upozorní.</li>
+</ul>
+<p class="muted" id="updated"></p>
+</section>
+</div>
+<script>
+'use strict';
+const DATA_URL='https://raw.githubusercontent.com/lalasonycierny/idos-meskanie/main/data/databaza_meskani.csv';
+const RT_URL='../dopravny-index/zsr-realtime.json';
+const DAYS=['pondelok','utorok','streda','štvrtok','piatok','sobota','nedeľa'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(x,d=0)=>x==null||!isFinite(x)?'–':x.toLocaleString('sk-SK',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=x=>x==null||!isFinite(x)?'–':num(x*100,1)+' %';
+function quantile(sorted,q){if(!sorted.length)return null;const i=(sorted.length-1)*q,lo=Math.floor(i),hi=Math.ceil(i);return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo);}
+function stats(vals){const s=[...vals].sort((a,b)=>a-b);return{n:s.length,median:quantile(s,.5),p90:quantile(s,.9),mean:s.length?s.reduce((a,b)=>a+b,0)/s.length:null,p5:s.length?s.filter(v=>v>5).length/s.length:null,p15:s.length?s.filter(v=>v>15).length/s.length:null};}
+let trains=new Map(),allDates=[];
+
+async function loadRealtime(){
+ try{
+  const r=await fetch(RT_URL);if(!r.ok)throw new Error(r.status);
+  const d=await r.json();
+  const card=(v,l,cls='')=>'<div class="stat"><div class="v '+cls+'">'+esc(v)+'</div><div class="l">'+esc(l)+'</div></div>';
+  $('rtGrid').innerHTML=
+   card(num(d.trains_total),'vlakov v realtime prehľade')+
+   card(num(d.delayed_over_5),'mešká nad 5 min')+
+   card(num(d.delayed_over_15),'mešká nad 15 min','warn')+
+   card(num(d.share_delayed_over_5_pct,1)+' %','podiel meškajúcich nad 5 min')+
+   card(num(d.median_delay_min,1)+' min','medián meškania')+
+   card(num(d.p90_delay_min,1)+' min','90. percentil meškania');
+  const t=d.updated_utc?new Date(d.updated_utc):null;
+  $('rtUpdated').textContent='Zdroj: dopravny-index/zsr-realtime.json'+(t&&!isNaN(t)?', aktualizované '+t.toLocaleString('sk-SK'):'')+'.';
+ }catch(e){$('rtGrid').innerHTML='<p class="muted">Realtime dáta sa nepodarilo načítať.</p>';}
+}
+
+function parseData(text){
+ const lines=text.split('\n');let total=0,valid=0,excluded=0,lastTs='';
+ const byTrain=new Map();
+ for(let i=1;i<lines.length;i++){
+  const line=lines[i].trim();if(!line)continue;total++;
+  const p=line.split(';');if(p.length<8)continue;
+  const m=p[4].trim().match(/^([A-Za-z]{1,3})\s+(\d+)/);if(!m)continue;
+  const mins=parseFloat(p[7]);if(!isFinite(mins)||mins<0)continue;
+  if(mins>600){excluded++;continue;}
+  const key=m[1]+' '+m[2],datum=p[1].trim();
+  if(p[0]>lastTs)lastTs=p[0];
+  valid++;
+  if(!byTrain.has(key))byTrain.set(key,{key,popis:p[4].split('smer')[0].trim(),days:new Map(),snapshots:0});
+  const t=byTrain.get(key);t.snapshots++;
+  if(!t.days.has(datum))t.days.set(datum,[]);
+  t.days.get(datum).push(mins);
+ }
+ trains=new Map();const dateSet=new Set();
+ for(const t of byTrain.values()){
+  const days=[...t.days.entries()].map(([datum,vals])=>{
+   dateSet.add(datum);
+   const dow=(new Date(datum+'T12:00:00Z').getUTCDay()+6)%7;
+   return{datum,dow,val:stats(vals).median,snapshots:vals.length};
+  }).sort((a,b)=>a.datum<b.datum?-1:1);
+  trains.set(t.key,{key:t.key,popis:t.popis,snapshots:t.snapshots,days});
+ }
+ allDates=[...dateSet].sort();
+ return{total,valid,excluded,lastTs};
+}
+
+function colorClass(p){return p==null?'':p<.25?'good':p<.5?'warn':'bad';}
+function showTrain(key){
+ const t=trains.get(key);if(!t)return;
+ $('q').value=key;$('trainSelect').value=key;
+ const vals=t.days.map(d=>d.val),s=stats(vals);
+ const last=t.days[t.days.length-1];
+ let html='<h3>'+esc(t.popis)+'</h3>';
+ if(s.n<10)html+='<p class="note">⚠️ Len '+s.n+' pozorovaných dní – odhad je veľmi neistý, ber ho s rezervou.</p>';
+ const card=(v,l,cls='')=>'<div class="stat"><div class="v '+cls+'">'+v+'</div><div class="l">'+l+'</div></div>';
+ html+='<div class="grid">'
+  +card(pct(s.p5),'historická pravdepodobnosť meškania nad 5 min',colorClass(s.p5))
+  +card(pct(s.p15),'historická pravdepodobnosť meškania nad 15 min',colorClass(s.p15))
+  +card(num(s.median,1)+' min','medián denného meškania')
+  +card(num(s.p90,1)+' min','90. percentil (9 z 10 dní bolo lepších)')
+  +card(num(s.n),'pozorovaných dní ('+num(t.snapshots)+' snímok)')
+  +card(last?esc(last.datum):'–','posledný záznam v databáze')
+  +'</div>';
+ html+='<p class="muted">Percentá sú podmienené tým, že vlak bol v daný deň v databáze zachytený (pozri obmedzenia nižšie). Nie je to záruka pre konkrétny deň.</p>';
+ html+='<h3>Podľa dňa v týždni</h3>';
+ for(let dow=0;dow<7;dow++){
+  const dv=t.days.filter(d=>d.dow===dow).map(d=>d.val),ds=stats(dv);
+  html+='<div class="bar-row"><span>'+DAYS[dow]+'</span><div class="bar"><i style="width:'+(ds.p5?Math.round(ds.p5*100):0)+'%" ></i></div><span>'+(ds.n?pct(ds.p5)+' nad 5 min · med. '+num(ds.median,1)+' · n='+ds.n:'bez záznamu')+'</span></div>';
+ }
+ html+='<h3>Rozdelenie denných meškaní</h3>';
+ const buckets=[[0,5,'0–5 min'],[5,15,'nad 5–15 min'],[15,30,'nad 15–30 min'],[30,60,'nad 30–60 min'],[60,Infinity,'nad 60 min']];
+ for(const[lo,hi,label]of buckets){
+  const c=vals.filter(v=>v>lo&&(hi===Infinity||v<=hi)||(lo===0&&v<=hi)).length;
+  const share=s.n?c/s.n:0;
+  html+='<div class="bar-row"><span>'+label+'</span><div class="bar"><i style="width:'+Math.round(share*100)+'%" ></i></div><span>'+pct(share)+' ('+c+' dní)</span></div>';
+ }
+ html+='<h3>Posledných 14 pozorovaných dní</h3><table><tr><th>Dátum</th><th>Deň</th><th>Denné meškanie (medián snímok)</th><th>Snímok</th></tr>';
+ for(const d of t.days.slice(-14).reverse())html+='<tr><td>'+esc(d.datum)+'</td><td>'+DAYS[d.dow]+'</td><td>'+num(d.val,1)+' min</td><td>'+d.snapshots+'</td></tr>';
+ html+='</table>';
+ $('detail').innerHTML=html;
+}
+
+function backtest(){
+ if(allDates.length<10){$('backtest').innerHTML='<p class="muted">Na spätný test je zatiaľ málo dní.</p>';return;}
+ const cutoff=allDates[Math.floor(allDates.length*.7)];
+ let n=0,mae=0,maeBase=0,hits=0,hitsBase=0,brier=0,brierBase=0,actual5=0,usedTrains=new Set();
+ const allTrainVals=[];
+ for(const t of trains.values())for(const d of t.days)if(d.datum<cutoff)allTrainVals.push(d.val);
+ const base=stats(allTrainVals);
+ for(const t of trains.values()){
+  const trainVals=t.days.filter(d=>d.datum<cutoff).map(d=>d.val);
+  if(trainVals.length<5)continue;
+  const pred=stats(trainVals);
+  for(const d of t.days){
+   if(d.datum<cutoff)continue;
+   const actual=d.val>5?1:0;
+   n++;usedTrains.add(t.key);actual5+=actual;
+   mae+=Math.abs(d.val-pred.median);maeBase+=Math.abs(d.val-base.median);
+   if((pred.p5>=.5?1:0)===actual)hits++;
+   if((base.p5>=.5?1:0)===actual)hitsBase++;
+   brier+=(pred.p5-actual)**2;brierBase+=(base.p5-actual)**2;
+  }
+ }
+ if(!n){$('backtest').innerHTML='<p class="muted">Na spätný test zatiaľ nie je dosť vlakov s históriou.</p>';return;}
+ const row=(l,a,b)=>'<tr><td>'+l+'</td><td>'+a+'</td><td>'+b+'</td></tr>';
+ $('backtest').innerHTML='<p>Učenie: '+allDates[0]+' až deň pred '+cutoff+'. Test: '+cutoff+' až '+allDates[allDates.length-1]+' · '+num(n)+' vlakodní · '+num(usedTrains.size)+' vlakov · v teste skutočne meškalo nad 5 min '+pct(actual5/n)+' vlakodní.</p>'
+ +'<table><tr><th>Metrika</th><th>Model podľa vlaku</th><th>Naivná základňa</th></tr>'
+ +row('Priemerná absolútna chyba odhadu minút (MAE, nižšia je lepšia)',num(mae/n,1)+' min',num(maeBase/n,1)+' min')
+ +row('Úspešnosť predikcie „mešká nad 5 min“ (vyššia je lepšia)',pct(hits/n),pct(hitsBase/n))
+ +row('Brierovo skóre pravdepodobnosti nad 5 min (nižšie je lepšie)',num(brier/n,3),num(brierBase/n,3))
+ +'</table><p class="muted">Ak model základňu neporáža, história konkrétneho vlaku v tomto období predikciu nezlepšuje – aj to je poctivý výsledok. Backtest sa prepočíta pri každom načítaní stránky z aktuálnych dát.</p>';
+}
+
+async function loadData(){
+ try{
+  const r=await fetch(DATA_URL);if(!r.ok)throw new Error('HTTP '+r.status);
+  const info=parseData(await r.text());
+  const sorted=[...trains.values()].sort((a,b)=>b.days.length-a.days.length);
+  $('trainList').innerHTML=sorted.map(t=>'<option value="'+esc(t.key)+'" label="'+esc(t.popis)+' · '+t.days.length+' dní"></option>').join('');
+  $('trainSelect').innerHTML=sorted.map(t=>'<option value="'+esc(t.key)+'">'+esc(t.popis)+' ('+t.days.length+' dní)</option>').join('');
+  $('coverage').textContent='V databáze je '+num(trains.size)+' vlakov a '+num(allDates.length)+' dní ('+allDates[0]+' až '+allDates[allDates.length-1]+'). Zoznam je zoradený podľa počtu pozorovaných dní.';
+  $('updated').textContent='Posledná snímka v databáze: '+info.lastTs+'. Spracovaných záznamov: '+num(info.valid)+' z '+num(info.total)+'.';
+  $('excluded').textContent=' (v aktuálnych dátach '+num(info.excluded)+' záznamov)';
+  $('status').textContent='Dáta načítané.';
+  const def=trains.has('Ex 613')&&trains.get('Ex 613').days.length>=10?'Ex 613':sorted[0].key;
+  showTrain(def);
+  backtest();
+ }catch(e){
+  $('status').innerHTML='⚠️ Dáta sa nepodarilo načítať ('+esc(e.message)+'). Skús obnoviť stránku; zdroj: <a href="'+DATA_URL+'">databaza_meskani.csv</a>.';
+ }
+}
+function findTrain(q){
+ q=q.trim().toLowerCase();if(!q)return null;
+ for(const t of trains.values())if(t.key.toLowerCase()===q)return t.key;
+ for(const t of trains.values())if(t.popis.toLowerCase().includes(q))return t.key;
+ return null;
+}
+$('go').addEventListener('click',()=>{const k=findTrain($('q').value);if(k)showTrain(k);else $('detail').innerHTML='<p class="note">Vlak „'+esc($('q').value)+'“ sa v databáze nenašiel. Skús formát „Ex 613“.</p>';});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click();});
+$('q').addEventListener('change',()=>{const k=findTrain($('q').value);if(k)showTrain(k);});
+$('trainSelect').addEventListener('change',e=>showTrain(e.target.value));
+loadRealtime();
+loadData();
+</script>
+</body>
+</html>
