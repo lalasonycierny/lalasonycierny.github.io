@@ -1,4 +1,4 @@
 # lalasonycierny.github.io
 lalasonycierny.github.io
 ### Moje GitHub štatistiky
-Celková veľkosť všetkých mojich repozitárov: <!-- REPO_SIZE_START --> **4034.81 MB** <!-- REPO_SIZE_END -->
+Celková veľkosť všetkých mojich repozitárov: <!-- REPO_SIZE_START --> **4036.62 MB** <!-- REPO_SIZE_END -->
