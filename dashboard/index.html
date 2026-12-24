@@ -21,6 +21,10 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}th{co
 <h2>Stav projektov</h2>
 <div class="grid" id="cards"><div class="card"><span>Načítavam…</span></div></div>
 
+<h2>🌦️ Počasie – Bratislava (Koliba, SHMÚ)</h2>
+<p class="muted">Namerané hodnoty z automatickej stanice SHMÚ, aktualizované každých 15 minút. Mlynská dolina v open dátach SHMÚ chýba, preto Koliba (záloha letisko).</p>
+<div class="grid" id="weather"><div class="card"><span>Načítavam…</span></div></div>
+
 <h2>⚠️ Anomálie v doprave</h2>
 <p class="muted">Dni, keď priemerné meškanie MHD výrazne vybočilo z bežného pásma (robustné z-skóre voči mediánu histórie, |z| ≥ 2,5), plus anomálie mediánu meškania vlakov.</p>
 <div id="anomalies"><p class="muted">Načítavam…</p></div>
@@ -54,6 +58,21 @@ function anomalies(rows,label){
   return rows.map(r=>({...r,z:0.6745*(r.v-med)/mad,label})).filter(r=>Math.abs(r.z)>=2.5).sort((a,b)=>Math.abs(b.z)-Math.abs(a.z));
 }
 (async()=>{
+  // Počasie SHMÚ open data (zbiera shmu-uhrnzrazok každých 15 min)
+  try{const w=await j("https://raw.githubusercontent.com/lalasonycierny/shmu-uhrnzrazok/main/data/pocasie-ba.json");
+    const s=w.stanice[0], dirs=["S","SV","V","JV","J","JZ","Z","SZ"];
+    const smer=s.smer_vetra==null?"":dirs[Math.round(s.smer_vetra/45)%8];
+    const rows=[
+      [`${fmt(s.teplota)} °C`,`teplota vzduchu`],
+      [`${fmt(s.vietor)} m/s`,`vietor ${smer}, nárazy ${fmt(s.narazy)} m/s`],
+      [`${fmt(s.zrazky_1h,2)} mm`,`zrážky za poslednú hodinu`],
+      [`${fmt(s.vlhkost,0)} %`,`vlhkosť · tlak ${fmt(s.tlak)} hPa`],
+      [s.sneh_cm==null?"–":fmt(s.sneh_cm)+" cm",`snehová pokrývka`],
+      [s.dohladnost_m==null?"–":fmt(s.dohladnost_m/1000)+" km",`dohľadnosť`],
+    ];
+    $("weather").innerHTML=rows.map(r=>`<div class="card"><b>${r[0]}</b><span>${r[1]}</span></div>`).join("")
+      +`<div class="card"><b>${s.cas}</b><span>meranie, stanica ${s.stanica} · zdroj: ${w.zdroj}</span></div>`;
+  }catch(e){$("weather").innerHTML='<div class="card bad"><span>Počasie SHMÚ – dáta nedostupné</span></div>'}
   const cards=[];
   // ŽSR realtime
   try{const z=await j("../dopravny-index/zsr-realtime.json");
