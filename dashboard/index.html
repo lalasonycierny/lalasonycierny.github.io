@@ -25,6 +25,10 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}th{co
 <p class="muted">Namerané hodnoty z automatickej stanice SHMÚ, aktualizované každých 15 minút. Mlynská dolina v open dátach SHMÚ chýba, preto Koliba (záloha letisko).</p>
 <div class="grid" id="weather"><div class="card"><span>Načítavam…</span></div></div>
 
+<h2>🌊 Stav riek (SHMÚ)</h2>
+<p class="muted">Operatívne merania SHMÚ každých 15 minút vrátane súvislosti so zrážkami a odparovaním (PET/API). <a href="https://lalasonycierny.github.io/shmu-uhrnzrazok/rieky.html">Detail a všetky stanice</a></p>
+<div class="grid" id="rivers"><div class="card"><span>Načítavam…</span></div></div>
+
 <h2>⚠️ Anomálie v doprave</h2>
 <p class="muted">Dni, keď priemerné meškanie MHD výrazne vybočilo z bežného pásma (robustné z-skóre voči mediánu histórie, |z| ≥ 2,5), plus anomálie mediánu meškania vlakov.</p>
 <div id="anomalies"><p class="muted">Načítavam…</p></div>
@@ -73,6 +77,15 @@ function anomalies(rows,label){
     $("weather").innerHTML=rows.map(r=>`<div class="card"><b>${r[0]}</b><span>${r[1]}</span></div>`).join("")
       +`<div class="card"><b>${s.cas}</b><span>meranie, stanica ${s.stanica} · zdroj: ${w.zdroj}</span></div>`;
   }catch(e){$("weather").innerHTML='<div class="card bad"><span>Počasie SHMÚ – dáta nedostupné</span></div>'}
+  // Rieky SHMÚ (zbiera shmu-uhrnzrazok každých 15 min)
+  try{const rv=await j("https://raw.githubusercontent.com/lalasonycierny/shmu-uhrnzrazok/main/data/rivers/latest.json");
+    const by={}; rv.stanice.forEach(x=>by[x.station_id]=x);
+    const arrow=v=>v==null?"–":(v>0?"▲ ":v<0?"▼ ":"■ ")+fmt(Math.abs(v),0)+" cm";
+    const pick=["5140","9603","9633"].map(id=>by[id]).filter(Boolean);
+    const pa=rv.stanice.filter(x=>(x.stupen_pa_podla_hladiny||0)>0);
+    $("rivers").innerHTML=pick.map(x=>`<div class="card ${x.aktualne?"good":"warn"}"><b>${fmt(x.hladina_cm,0)} cm</b><span>${x.stanica} – ${x.tok}<br>${x.cas} · Δ24 h ${arrow(x.zmena_24h_cm)}${x.prietok_m3s_ranne==null?"":" · Q ráno "+fmt(x.prietok_m3s_ranne,1)+" m³/s"}</span></div>`).join("")
+      +`<div class="card ${pa.length?"warn":"good"}"><b>${pa.length?pa.length+" staníc":"žiadna"}</b><span>nad hranicou 1. stupňa povodňovej aktivity z ${rv.stanice.length} sledovaných · aktualizované ${rv.aktualizovane}</span></div>`;
+  }catch(e){$("rivers").innerHTML='<div class="card bad"><span>Stav riek – dáta nedostupné</span></div>'}
   const cards=[];
   // ŽSR realtime
   try{const z=await j("../dopravny-index/zsr-realtime.json");
