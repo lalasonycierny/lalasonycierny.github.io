@@ -1,17 +1,17 @@
 {
  "source": "https://jbb.ghsq.de/gtfs/zsr/TripUpdates",
- "feed_timestamp": 1798267263964,
- "fetched_at": "2026-12-26T06:41:30+00:00",
+ "feed_timestamp": 1798292721304,
+ "fetched_at": "2026-12-26T13:45:28+00:00",
  "date_local": "2026-12-26",
- "trains": 123,
+ "trains": 131,
  "median_delay_min": 0.0,
- "mean_delay_min": 1.02,
- "capped_mean_delay_min": 1.02,
+ "mean_delay_min": 0.76,
+ "capped_mean_delay_min": 0.69,
  "p90_delay_min": 0.0,
- "max_delay_min": 31.0,
- "on_time_share": 0.943,
- "delayed_over_15_share": 0.024,
- "score": 98.3,
+ "max_delay_min": 71.0,
+ "on_time_share": 0.985,
+ "delayed_over_15_share": 0.015,
+ "score": 98.9,
  "alerts": 0,
- "vehicle_positions": 123
+ "vehicle_positions": 132
 }
